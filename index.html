@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Universal Data Analysis Tool</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); min-height: 100vh; padding: 20px; }
+        .container { max-width: 1400px; margin: 0 auto; background: white; border-radius: 15px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); overflow: hidden; }
+        .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 30px; text-align: center; }
+        .header h1 { font-size: 2.5em; margin-bottom: 10px; }
+        .main-content { display: grid; grid-template-columns: 280px 1fr; min-height: 600px; }
+        .sidebar { background: #f8f9fa; border-right: 1px solid #e0e0e0; padding: 20px; overflow-y: auto; max-height: calc(100vh - 200px); }
+        .upload-btn { width: 100%; padding: 12px; background: #667eea; color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 1em; transition: all 0.3s; margin-bottom: 10px; display: block; text-align: center; }
+        .upload-btn:hover { background: #5568d3; transform: translateY(-2px); }
+        .clear-btn { width: 100%; padding: 10px; background: #dc3545; color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 0.9em; }
+        .analysis-option { padding: 10px; margin: 5px 0; background: white; border: 1px solid #ddd; border-radius: 5px; cursor: pointer; transition: all 0.3s; font-size: 0.9em; }
+        .analysis-option:hover { background: #667eea; color: white; }
+        .content-area { padding: 30px; overflow-y: auto; max-height: calc(100vh - 200px); }
+        table { width: 100%; border-collapse: collapse; font-size: 0.9em; }
+        th, td { padding: 12px; text-align: left; border: 1px solid #ddd; }
+        th { background: #667eea; color: white; }
+        tr:nth-child(even) { background: #f8f9fa; }
+        .stat-card { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 20px; border-radius: 10px; margin: 10px; display: inline-block; min-width: 180px; }
+        .stat-value { font-size: 2em; font-weight: bold; }
+        .export-btn { padding: 12px 24px; background: #28a745; color: white; border: none; border-radius: 8px; cursor: pointer; margin: 10px 5px; }
+        input[type="file"] { display: none; }
+        .chart-container { height: 400px; margin: 20px 0; }
+        .input-group { margin: 20px 0; padding: 20px; background: #f8f9fa; border-radius: 8px; }
+        .input-group select, .input-group input { width: 100%; padding: 10px; margin: 10px 0; border: 1px solid #ddd; border-radius: 5px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📊 Universal Data Analysis Tool</h1>
+            <p>Upload CSV or Excel file for comprehensive analysis - Works offline!</p>
+        </div>
+        <div class="main-content">
+            <div class="sidebar">
+                <label for="fileInput" class="upload-btn">📁 Upload File</label>
+                <input type="file" id="fileInput" accept=".csv,.xlsx,.xls">
+                <button class="clear-btn" onclick="clearData()">🗑️ Clear</button>
+                <div id="analysisMenu" style="display:none; margin-top:20px;">
+                    <div class="analysis-option" onclick="showPreview()">📋 Data Preview</div>
+                    <div class="analysis-option" onclick="showStats()">📊 Statistics</div>
+                    <div class="analysis-option" onclick="showProfile()">🔍 Profiling</div>
+                    <div class="analysis-option" onclick="showTrend()">📈 Trend</div>
+                    <div class="analysis-option" onclick="showCategory()">📊 Categories</div>
+                    <div class="analysis-option" onclick="showPareto()">🎯 Pareto</div>
+                    <div class="analysis-option" onclick="showOutliers()">⚠️ Outliers</div>
+                    <div class="analysis-option" onclick="showForecast()">🔮 Forecast</div>
+                    <div class="analysis-option" onclick="showCorr()">🔬 Correlation</div>
+                </div>
+            </div>
+            <div class="content-area" id="content">
+                <div style="text-align:center; padding:50px;">
+                    <h2>Welcome!</h2>
+                    <p>Upload a CSV or Excel file to start analyzing your data.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let data = [], headers = [], chart = null;
+
+        document.getElementById('fileInput').onchange = function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const ext = file.name.split('.').pop().toLowerCase();
+            
+            if (ext === 'csv') {
+                Papa.parse(file, {
+                    header: true,
+                    dynamicTyping: true,
+                    skipEmptyLines: true,
+                    complete: r => { data = r.data; headers = r.meta.fields; init(); }
+                });
+            } else {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const wb = XLSX.read(new Uint8Array(e.target.result), {type: 'array'});
+                    const ws = wb.Sheets[wb.SheetNames[0]];
+                    data = XLSX.utils.sheet_to_json(ws, {defval: null});
+                    headers = Object.keys(data[0] || {});
+                    init();
+                };
+                reader.readAsArrayBuffer(file);
+            }
+        };
+
+        function init() {
+            data = data.filter(r => Object.values(r).some(v => v != null));
+            document.getElementById('analysisMenu').style.display = 'block';
+            showPreview();
+        }
+
+        function clearData() {
+            data = []; headers = [];
+            document.getElementById('fileInput').value = '';
+            document.getElementById('analysisMenu').style.display = 'none';
+            document.getElementById('content').innerHTML = '<div style="text-align:center;padding:50px;"><h2>Data Cleared</h2></div>';
+            if (chart) { chart.destroy(); chart = null; }
+        }
+
+        function getNumCols() {
+            return headers.filter(h => data.every(r => r[h] == null || !isNaN(parseFloat(r[h]))));
+        }
+
+        function stats(vals) {
+            const nums = vals.filter(v => !isNaN(v));
+            if (!nums.length) return null;
+            const sorted = [...nums].sort((a,b) => a-b);
+            const sum = nums.reduce((a,b) => a+b, 0);
+            const mean = sum / nums.length;
+            return {
+                count: nums.length,
+                sum, mean,
+                median: sorted[Math.floor(sorted.length/2)],
+                min: sorted[0],
+                max: sorted[sorted.length-1],
+                std: Math.sqrt(nums.reduce((a,b) => a + (b-mean)**2, 0) / nums.length)
+            };
+        }
+
+        function showPreview() {
+            let h = '<h2>📋 Data Preview</h2><button class="export-btn" onclick="exportCSV()">Export CSV</button>';
+            h += '<table><tr>' + headers.map(x => `<th>${x}</th>`).join('') + '</tr>';
+            data.slice(0,50).forEach(r => h += '<tr>' + headers.map(x => `<td>${r[x]??''}</td>`).join('') + '</tr>');
+            h += '</table>';
+            document.getElementById('content').innerHTML = h;
+        }
+
+        function showStats() {
+            let h = '<h2>📊 Descriptive Statistics</h2>';
+            getNumCols().forEach(col => {
+                const s = stats(data.map(r => parseFloat(r[col])));
+                if (s) {
+                    h += `<h3>${col}</h3>`;
+                    h += `<div class="stat-card"><div>Count</div><div class="stat-value">${s.count}</div></div>`;
+                    h += `<div class="stat-card"><div>Mean</div><div class="stat-value">${s.mean.toFixed(2)}</div></div>`;
+                    h += `<div class="stat-card"><div>Median</div><div class="stat-value">${s.median.toFixed(2)}</div></div>`;
+                    h += `<div class="stat-card"><div>Min</div><div class="stat-value">${s.min.toFixed(2)}</div></div>`;
+                    h += `<div class="stat-card"><div>Max</div><div class="stat-value">${s.max.toFixed(2)}</div></div>`;
+                    h += `<div class="stat-card"><div>Std Dev</div><div class="stat-value">${s.std.toFixed(2)}</div></div>`;
+                }
+            });
+            document.getElementById('content').innerHTML = h;
+        }
+
+        function showProfile() {
+            let h = '<h2>🔍 Column Profiling</h2>';
+            headers.forEach(col => {
+                const vals = data.map(r => r[col]).filter(v => v != null);
+                const unique = new Set(vals).size;
+                h += `<h3>${col}</h3>`;
+                h += `<div class="stat-card"><div>Total</div><div class="stat-value">${data.length}</div></div>`;
+                h += `<div class="stat-card"><div>Non-Null</div><div class="stat-value">${vals.length}</div></div>`;
+                h += `<div class="stat-card"><div>Missing</div><div class="stat-value">${data.length-vals.length}</div></div>`;
+                h += `<div class="stat-card"><div>Unique</div><div class="stat-value">${unique}</div></div>`;
+            });
+            document.getElementById('content').innerHTML = h;
+        }
+
+        function showTrend() {
+            const nums = getNumCols();
+            if (!nums.length) { document.getElementById('content').innerHTML = '<h2>No numeric columns</h2>'; return; }
+            let h = '<h2>📈 Trend Analysis</h2><div class="input-group"><select id="trendCol">';
+            nums.forEach(c => h += `<option>${c}</option>`);
+            h += '</select><button class="export-btn" onclick="genTrend()">Generate</button></div><div id="trendOut"></div>';
+            document.getElementById('content').innerHTML = h;
+        }
+
+        function genTrend() {
+            const col = document.getElementById('trendCol').value;
+            const vals = data.map(r => parseFloat(r[col])).filter(v => !isNaN(v));
+            if (chart) chart.destroy();
+            document.getElementById('trendOut').innerHTML = '<canvas id="ch"></canvas>';
+            chart = new Chart(document.getElementById('ch'), {
+                type: 'line',
+                data: { labels: vals.map((_,i) => i+1), datasets: [{ label: col, data: vals, borderColor: '#667eea' }] },
+                options: { responsive: true }
+            });
+        }
+
+        function showCategory() {
+            let h = '<h2>📊 Category Breakdown</h2><div class="input-group"><select id="catCol">';
+            headers.forEach(c => h += `<option>${c}</option>`);
+            h += '</select><button class="export-btn" onclick="genCat()">Analyze</button></div><div id="catOut"></div>';
+            document.getElementById('content').innerHTML = h;
+        }
+
+        function genCat() {
+            const col = document.getElementById('catCol').value;
+            const counts = {};
+            data.forEach(r => counts[r[col]] = (counts[r[col]]||0) + 1);
+            const sorted = Object.entries(counts).sort((a,b) => b[1]-a[1]).slice(0,10);
+            
+            let h = '<h3>Top 10 Categories</h3>';
+            sorted.forEach(([k,v]) => h += `<div class="stat-card"><div>${k}</div><div class="stat-value">${v}</div></div>`);
+            document.getElementById('catOut').innerHTML = h + '<canvas id="ch"></canvas>';
+            
+            if (chart) chart.destroy();
+            chart = new Chart(document.getElementById('ch'), {
+                type: 'bar',
+                data: { labels: sorted.map(x => x[0]), datasets: [{ label: 'Count', data: sorted.map(x => x[1]), backgroundColor: '#667eea' }] },
+                options: { responsive: true }
+            });
+        }
+
+        function showPareto() {
+            const nums = getNumCols();
+            if (!nums.length) { document.getElementById('content').innerHTML = '<h2>No numeric columns</h2>'; return; }
+            let h = '<h2>🎯 Pareto Analysis (80/20)</h2><div class="input-group"><select id="paretoCol">';
+            nums.forEach(c => h += `<option>${c}</option>`);
+            h += '</select><button class="export-btn" onclick="genPareto()">Analyze</button></div><div id="paretoOut"></div>';
+            document.getElementById('content').innerHTML = h;
+        }
+
+        function genPareto() {
+            const col = document.getElementById('paretoCol').value;
+            const sorted = [...data].sort((a,b) => (b[col]||0) - (a[col]||0));
+            const total = sorted.reduce((s,r) => s + (parseFloat(r[col])||0), 0);
+            let cum = 0, count = 0;
+            for (let r of sorted) {
+                cum += parseFloat(r[col]) || 0;
+                count++;
+                if (cum >= total * 0.8) break;
+            }
+            const pct = (count / data.length * 100).toFixed(1);
+            document.getElementById('paretoOut').innerHTML = `<div class="stat-card"><div>Top ${pct}% of items</div><div class="stat-value">Generate 80%</div></div><div class="stat-card"><div>Items</div><div class="stat-value">${count} / ${data.length}</div></div>`;
+        }
+
+        function showOutliers() {
+            const nums = getNumCols();
+            if (!nums.length) { document.getElementById('content').innerHTML = '<h2>No numeric columns</h2>'; return; }
+            let h = '<h2>⚠️ Outlier Detection</h2><div class="input-group"><select id="outCol">';
+            nums.forEach(c => h += `<option>${c}</option>`);
+            h += '</select><button class="export-btn" onclick="genOut()">Detect</button></div><div id="outOut"></div>';
+            document.getElementById('content').innerHTML = h;
+        }
+
+        function genOut() {
+            const col = document.getElementById('outCol').value;
+            const vals = data.map(r => parseFloat(r[col])).filter(v => !isNaN(v)).sort((a,b) => a-b);
+            const q1 = vals[Math.floor(vals.length*0.25)];
+            const q3 = vals[Math.floor(vals.length*0.75)];
+            const iqr = q3 - q1;
+            const low = q1 - 1.5*iqr;
+            const high = q3 + 1.5*iqr;
+            const outliers = vals.filter(v => v < low || v > high);
+            document.getElementById('outOut').innerHTML = `<div class="stat-card"><div>Outliers Found</div><div class="stat-value">${outliers.length}</div></div><div class="stat-card"><div>Lower Bound</div><div class="stat-value">${low.toFixed(2)}</div></div><div class="stat-card"><div>Upper Bound</div><div class="stat-value">${high.toFixed(2)}</div></div>`;
+        }
+
+        function showForecast() {
+            const nums = getNumCols();
+            if (!nums.length) { document.getElementById('content').innerHTML = '<h2>No numeric columns</h2>'; return; }
+            let h = '<h2>🔮 Moving Average Forecast</h2><div class="input-group"><select id="fcCol">';
+            nums.forEach(c => h += `<option>${c}</option>`);
+            h += '</select><input type="number" id="fcPer" value="3" min="2" placeholder="Period"><button class="export-btn" onclick="genFc()">Forecast</button></div><div id="fcOut"></div>';
+            document.getElementById('content').innerHTML = h;
+        }
+
+        function genFc() {
+            const col = document.getElementById('fcCol').value;
+            const period = parseInt(document.getElementById('fcPer').value) || 3;
+            const vals = data.map(r => parseFloat(r[col])).filter(v => !isNaN(v));
+            const ma = [];
+            for (let i = period-1; i < vals.length; i++) {
+                ma.push(vals.slice(i-period+1, i+1).reduce((a,b) => a+b) / period);
+            }
+            const next = ma[ma.length-1];
+            document.getElementById('fcOut').innerHTML = `<div class="stat-card"><div>Next Forecast</div><div class="stat-value">${next.toFixed(2)}</div></div><canvas id="ch"></canvas>`;
+            
+            if (chart) chart.destroy();
+            chart = new Chart(document.getElementById('ch'), {
+                type: 'line',
+                data: { 
+                    labels: [...vals.keys()], 
+                    datasets: [
+                        { label: 'Actual', data: vals, borderColor: '#667eea' },
+                        { label: 'MA', data: [...Array(period-1).fill(null), ...ma], borderColor: '#28a745' }
+                    ] 
+                },
+                options: { responsive: true }
+            });
+        }
+
+        function showCorr() {
+            const nums = getNumCols();
+            if (nums.length < 2) { document.getElementById('content').innerHTML = '<h2>Need 2+ numeric columns</h2>'; return; }
+            let h = '<h2>🔬 Correlation Analysis</h2><div class="input-group"><select id="corr1">';
+            nums.forEach(c => h += `<option>${c}</option>`);
+            h += '</select><select id="corr2">';
+            nums.forEach(c => h += `<option>${c}</option>`);
+            h += '</select><button class="export-btn" onclick="genCorr()">Calculate</button></div><div id="corrOut"></div>';
+            document.getElementById('content').innerHTML = h;
+        }
+
+        function genCorr() {
+            const c1 = document.getElementById('corr1').value;
+            const c2 = document.getElementById('corr2').value;
+            const v1 = data.map(r => parseFloat(r[c1])).filter(v => !isNaN(v));
+            const v2 = data.map(r => parseFloat(r[c2])).filter(v => !isNaN(v));
+            const n = Math.min(v1.length, v2.length);
+            const m1 = v1.reduce((a,b) => a+b) / n;
+            const m2 = v2.reduce((a,b) => a+b) / n;
+            let num = 0, d1 = 0, d2 = 0;
+            for (let i = 0; i < n; i++) {
+                num += (v1[i]-m1) * (v2[i]-m2);
+                d1 += (v1[i]-m1)**2;
+                d2 += (v2[i]-m2)**2;
+            }
+            const corr = num / Math.sqrt(d1*d2);
+            const strength = Math.abs(corr) > 0.7 ? 'Strong' : Math.abs(corr) > 0.4 ? 'Moderate' : 'Weak';
+            document.getElementById('corrOut').innerHTML = `<div class="stat-card"><div>Correlation</div><div class="stat-value">${corr.toFixed(3)}</div></div><div class="stat-card"><div>Strength</div><div class="stat-value">${strength}</div></div>`;
+        }
+
+        function exportCSV() {
+            const csv = [headers.join(','), ...data.map(r => headers.map(h => r[h]).join(','))].join('\n');
+            const blob = new Blob([csv], {type: 'text/csv'});
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'export.csv';
+            a.click();
+        }
+    </script>
+</body>
+</html>
